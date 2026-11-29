@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from "react"
-import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -17,6 +15,7 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { MarkdownContent } from "@/components/markdown-content"
 import { getDirectories, getDocument, ensureBrowserRuntime, downloadDocument, type BrowserRuntime, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
 import type { ChatFile } from "@/api/chat"
 
@@ -216,6 +215,6 @@ function FilePreview({ file, detail, onDownload }: { file: { id: number; name: s
 
   return <section className="flex h-full min-h-0 flex-col">
     <div className="flex h-12 shrink-0 items-center justify-between border-b border-slate-100 px-4"><div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-700">{file.name}</p><p className="truncate text-[10px] text-slate-400">{file.path}</p></div><Button variant="ghost" size="icon-sm" title="下载文件" onClick={onDownload}><ArrowDownToLine className="size-3.5" /></Button></div>
-    {loading ? <div className="flex flex-1 items-center justify-center text-xs text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在读取文件…</div> : error ? <p className="p-4 text-xs text-red-600">{error}</p> : <div className="min-h-0 flex-1 overflow-auto p-5"><h2 className="mb-3 text-lg font-semibold">{resolved?.title || resolved?.name || file.name}</h2>{resolved?.desc && <p className="mb-4 text-sm text-slate-500">{resolved.desc}</p>}{resolved?.content ? <div className="text-sm leading-7 [&_a]:text-sky-700 [&_a]:underline [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_h1]:my-4 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:my-3 [&_h2]:text-lg [&_h2]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:mb-3 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100"><ReactMarkdown remarkPlugins={[remarkGfm]}>{resolved.content}</ReactMarkdown></div> : <p className="text-sm text-slate-400">此文件没有可预览的文本内容，请下载后查看。</p>}</div>}
+    {loading ? <div className="flex flex-1 items-center justify-center text-xs text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在读取文件…</div> : error ? <p className="p-4 text-xs text-red-600">{error}</p> : <div className="min-h-0 flex-1 overflow-auto p-5"><h2 className="mb-3 text-lg font-semibold">{resolved?.title || resolved?.name || file.name}</h2>{resolved?.desc && <p className="mb-4 text-sm text-slate-500">{resolved.desc}</p>}{resolved?.content ? <MarkdownContent content={resolved.content} /> : <p className="text-sm text-slate-400">此文件没有可预览的文本内容，请下载后查看。</p>}</div>}
   </section>
 }

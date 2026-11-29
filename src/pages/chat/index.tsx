@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
 import {
   Bot,
   ChevronDown,
@@ -29,6 +27,7 @@ import {
 } from "@/api/chat"
 import { Button } from "@/components/ui/button"
 import { ChatWorkPanel } from "@/components/chat-work-panel"
+import { MarkdownContent } from "@/components/markdown-content"
 import { useChatWorkspace } from "@/contexts/chat-context"
 import { cn } from "@/lib/utils"
 
@@ -323,7 +322,7 @@ export function ChatPage() {
               <div className={cn("rounded-2xl px-4 py-3 text-left text-sm leading-7", message.sender === "user" ? "bg-[#163b62] text-white" : "bg-white text-slate-800 ring-1 ring-slate-200/80")}>
                 {message.content && (message.sender === "user"
                   ? <p className="whitespace-pre-wrap break-words">{message.content}</p>
-                  : <div className="break-words [&_a]:text-sky-700 [&_a]:underline [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-slate-300 [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_h1]:my-3 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:my-3 [&_h2]:text-lg [&_h2]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_ol_li]:list-decimal [&_p]:mb-3 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100 [&_table]:my-3 [&_table]:w-full [&_td]:border [&_td]:border-slate-200 [&_td]:p-1.5 [&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:p-1.5 [&_ul]:my-2"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>)}
+                  : <MarkdownContent content={message.content} />)}
                 {message.file_ids?.map((file) => <span key={file.id} className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2 py-1 text-xs"><FileText className="size-3" />{file.name}</span>)}
                 {message.steps?.length ? <details className="mb-2 text-xs text-slate-500"><summary className="cursor-pointer">执行过程（{message.steps.length}）</summary><ol className="mt-2 space-y-1 pl-4">{message.steps.map((step, stepIndex) => <li key={stepIndex}>{step}</li>)}</ol></details> : null}
                 {message.chunks?.length ? <details className="mt-3 border-t border-slate-200 pt-2 text-xs text-slate-600"><summary className="cursor-pointer">引用资料（{message.chunks.length}）</summary><div className="mt-2 space-y-2">{message.chunks.map((ref) => <div key={`${ref.doc_id}-${ref.ref_index}`}><div className="font-medium text-sky-800">[{ref.ref_index}] {ref.doc_name}</div><p className="mt-0.5 line-clamp-2 text-slate-500">{ref.content_preview}</p></div>)}</div></details> : null}
