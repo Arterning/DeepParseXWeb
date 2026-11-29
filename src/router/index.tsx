@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate, Outlet, useLocation } from "react-router-dom"
 
 import { hasAccessToken } from "@/lib/auth"
+import { ChatProvider } from "@/contexts/chat-context"
 import { WorkspaceLayout } from "@/layouts/workspace-layout"
 import { ChatPage } from "@/pages/chat"
 import { HomePage } from "@/pages/home"
@@ -27,10 +28,11 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [
       {
-        element: <WorkspaceLayout />,
+        element: <ChatProvider><WorkspaceLayout /></ChatProvider>,
         children: [
           { path: "/", element: <HomePage /> },
           { path: "/chat", element: <ChatPage /> },
+          { path: "/chat/:sessionId", element: <ChatPage /> },
         ],
       },
     ],
