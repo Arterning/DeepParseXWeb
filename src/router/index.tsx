@@ -1,0 +1,39 @@
+import { createBrowserRouter, Navigate, Outlet, useLocation } from "react-router-dom"
+
+import { hasAccessToken } from "@/lib/auth"
+import { WorkspaceLayout } from "@/layouts/workspace-layout"
+import { ChatPage } from "@/pages/chat"
+import { HomePage } from "@/pages/home"
+import { LoginPage } from "@/pages/login"
+
+function RequireAuth() {
+  const location = useLocation()
+  if (!hasAccessToken()) {
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
+  return <Outlet />
+}
+
+function GuestOnly() {
+  return hasAccessToken() ? <Navigate to="/" replace /> : <Outlet />
+}
+
+export const router = createBrowserRouter([
+  {
+    element: <GuestOnly />,
+    children: [{ path: "/login", element: <LoginPage /> }],
+  },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        element: <WorkspaceLayout />,
+        children: [
+          { path: "/", element: <HomePage /> },
+          { path: "/chat", element: <ChatPage /> },
+        ],
+      },
+    ],
+  },
+  { path: "*", element: <Navigate to="/" replace /> },
+])
