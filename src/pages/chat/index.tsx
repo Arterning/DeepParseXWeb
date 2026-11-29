@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -7,6 +7,7 @@ import {
   ChevronDown,
   FileText,
   LoaderCircle,
+  PanelRightOpen,
   Paperclip,
   Send,
   Square,
@@ -27,6 +28,7 @@ import {
   type ChatSession,
 } from "@/api/chat"
 import { Button } from "@/components/ui/button"
+import { ChatWorkPanel } from "@/components/chat-work-panel"
 import { useChatWorkspace } from "@/contexts/chat-context"
 import { cn } from "@/lib/utils"
 
@@ -60,11 +62,24 @@ export function ChatPage() {
   const [sendHistory, setSendHistory] = useState(() => localStorage.getItem(HISTORY_KEY) !== "false")
   const [effort, setEffort] = useState("off")
   const [streamLabel, setStreamLabel] = useState("")
+  const [workPanelOpen, setWorkPanelOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const newSessionRouteRef = useRef<number | null>(null)
+  const sessionFiles = useMemo(() => {
+    const byId = new Map<number, ChatFile>()
+    messages.forEach((message) => {
+      message.file_ids?.forEach((file) => byId.set(file.id, file))
+      message.chunks?.forEach((reference) => {
+        if (reference.doc_id && !byId.has(reference.doc_id)) {
+          byId.set(reference.doc_id, { id: reference.doc_id, name: reference.doc_name, type: "document" })
+        }
+      })
+    })
+    return [...byId.values()]
+  }, [messages])
 
   useEffect(() => {
     let live = true
@@ -285,13 +300,15 @@ export function ChatPage() {
   }
 
   return (
-    <div className="flex h-[calc(100svh-68px)] min-h-[520px] flex-col">
+    <div className="relative flex h-[calc(100svh-68px)] min-h-[520px] min-w-0">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-slate-100 px-6 py-3">
         <div className="min-w-0"><h1 className="truncate text-sm font-medium text-slate-800">{session?.topic || "新对话"}</h1><p className="mt-0.5 text-[11px] text-slate-400">{session?.created_time ? `创建于 ${formatDate(session.created_time)}` : "知识探索与智能协作"}</p></div>
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={sendHistory} onChange={(event) => { setSendHistory(event.target.checked); localStorage.setItem(HISTORY_KEY, String(event.target.checked)) }} className="accent-sky-700" />携带历史</label>
           <label className="flex items-center gap-1">模式 <span className="relative"><select value={mode} onChange={(event) => { const value = event.target.value as ChatMode; setMode(value); localStorage.setItem(MODE_KEY, value) }} className="h-8 appearance-none rounded-md border border-slate-200 bg-white py-1 pr-6 pl-2 text-xs outline-none focus:border-sky-400"><option value="general">智能助手</option><option value="rag">知识问答</option><option value="text2sql">数据分析</option></select><ChevronDown className="pointer-events-none absolute top-1/2 right-1.5 size-3 -translate-y-1/2" /></span></label>
           {mode !== "rag" && <label className="flex items-center gap-1">思考<select value={effort} onChange={(event) => setEffort(event.target.value)} className="h-8 rounded-md border border-slate-200 bg-white px-1.5 text-xs outline-none focus:border-sky-400"><option value="off">关闭</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></label>}
+          <Button variant="ghost" size="icon-sm" title={workPanelOpen ? "关闭工作面板" : "打开工作面板"} onClick={() => setWorkPanelOpen((open) => !open)}><PanelRightOpen className="size-4" /></Button>
         </div>
       </div>
 
@@ -332,6 +349,8 @@ export function ChatPage() {
           <p className="mt-2 text-center text-[10px] text-slate-400">AI 生成的内容可能不准确，请结合来源核实。</p>
         </div>
       </div>
+      </section>
+      {workPanelOpen && <ChatWorkPanel files={sessionFiles} sessionId={sessionId} onClose={() => setWorkPanelOpen(false)} />}
     </div>
   )
 }
