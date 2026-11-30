@@ -32,6 +32,14 @@ export interface DocumentPageResult {
   total: number
 }
 
+export interface UploadTaskStatus {
+  doc_id: number
+  status: string
+  progress?: number
+  stage?: string
+  error_message?: string
+}
+
 export interface BrowserRuntime {
   runtime_id: string
   status: string
@@ -55,6 +63,15 @@ export const getDirectories = () => request<DirectoryItem[]>("/api/v1/sys/doc_di
 export const getDocument = (id: number, signal?: AbortSignal) => request<DocumentDetails>(`/api/v1/sys/docs/${id}`, { signal })
 export const getDocumentPages = (id: number, page = 1, signal?: AbortSignal) =>
   request<DocumentPageResult>(`/api/v1/sys/docs/${id}/pages?page=${page}&size=1`, { signal })
+export const parseDocument = (id: number, name: string, doc_dir_id?: number) => request<void>(`/api/v1/sys/upload/parse/${id}`, {
+  method: "POST",
+  body: JSON.stringify({ name, doc_dir_id }),
+})
+export const getUploadTaskStatuses = (docIds: number[], signal?: AbortSignal) => request<{ items: UploadTaskStatus[] }>("/api/v1/sys/upload_task/status", {
+  method: "POST",
+  body: JSON.stringify({ doc_ids: docIds }),
+  signal,
+})
 export const ensureBrowserRuntime = () => request<BrowserRuntime>("/api/v1/sys/browser-runtime/ensure", { method: "POST" })
 
 export interface DocumentListResult {
@@ -75,6 +92,39 @@ export const createDirectory = (name: string, parent_id?: number) => request<{ i
   method: "POST",
   body: JSON.stringify({ name, parent_id }),
 })
+
+export function uploadDocument(file: File, onProgress?: (progress: number) => void): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100))
+    }
+    xhr.onerror = () => reject(new Error("文件上传失败，请检查网络连接"))
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(`文件上传失败（${xhr.status}）`))
+        return
+      }
+      try {
+        const response = JSON.parse(xhr.responseText) as { data?: { id?: number }; id?: number }
+        const id = Number(response.data?.id ?? response.id)
+        if (!id) throw new Error("上传接口没有返回文件 ID")
+        resolve(id)
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error("上传响应解析失败"))
+      }
+    }
+
+    const form = new FormData()
+    form.append("file", file)
+    form.append("last_modified", new Date(file.lastModified).toISOString())
+    form.append("size", String(file.size))
+    const token = localStorage.getItem(TOKEN_KEY)
+    xhr.open("POST", `${API_BASE_URL}/api/v1/sys/upload`, true)
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
+    xhr.send(form)
+  })
+}
 
 export async function downloadDocument(id: number, name: string) {
   const token = localStorage.getItem(TOKEN_KEY)
