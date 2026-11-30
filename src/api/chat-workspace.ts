@@ -18,10 +18,18 @@ export interface DocumentDetails {
   type?: string
   doc_dir_id?: number
   content?: string
+  html?: string
+  file?: string
+  workbook?: string
   desc?: string
   size?: number
   created_time?: string
   updated_time?: string
+}
+
+export interface DocumentPageResult {
+  items: { text?: string; translation?: string; page_number?: number }[]
+  total: number
 }
 
 export interface BrowserRuntime {
@@ -44,7 +52,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const getDirectories = () => request<DirectoryItem[]>("/api/v1/sys/doc_dirs")
-export const getDocument = (id: number) => request<DocumentDetails>(`/api/v1/sys/docs/${id}`)
+export const getDocument = (id: number, signal?: AbortSignal) => request<DocumentDetails>(`/api/v1/sys/docs/${id}`, { signal })
+export const getDocumentPages = (id: number, page = 1, signal?: AbortSignal) =>
+  request<DocumentPageResult>(`/api/v1/sys/docs/${id}/pages?page=${page}&size=1`, { signal })
 export const ensureBrowserRuntime = () => request<BrowserRuntime>("/api/v1/sys/browser-runtime/ensure", { method: "POST" })
 
 export interface DocumentListResult {

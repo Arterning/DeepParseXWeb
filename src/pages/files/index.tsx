@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import {
   ChevronRight,
+  ChevronLeft,
+  Download,
   File,
   FileImage,
   FileSpreadsheet,
@@ -14,7 +16,8 @@ import {
   X,
 } from "lucide-react"
 
-import { createDirectory, downloadDocument, getDirectories, getDocuments, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
+import { createDirectory, downloadDocument, getDirectories, getDocument, getDocumentPages, getDocuments, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
+import { MarkdownContent } from "@/components/markdown-content"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -108,6 +111,15 @@ export function FilesPage() {
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState("")
   const [downloadError, setDownloadError] = useState("")
+  const [selectedFile, setSelectedFile] = useState<DocumentDetails | null>(null)
+  const [fileDetail, setFileDetail] = useState<DocumentDetails | null>(null)
+  const [fileContent, setFileContent] = useState("")
+  const [fileLoading, setFileLoading] = useState(false)
+  const [pageLoading, setPageLoading] = useState(false)
+  const [contentPage, setContentPage] = useState(1)
+  const [contentPagesTotal, setContentPagesTotal] = useState(0)
+  const pageContentAvailable = useRef(false)
+  const [fileError, setFileError] = useState("")
 
   const loadDirectories = async () => {
     setTreeLoading(true)
@@ -149,6 +161,57 @@ export function FilesPage() {
     return () => controller.abort()
   }, [selectedDirectory, page, query, refreshKey])
 
+  useEffect(() => {
+    if (!selectedFile) {
+      setFileDetail(null)
+      setFileContent("")
+      setFileError("")
+      return
+    }
+    const controller = new AbortController()
+    setFileLoading(true)
+    setFileError("")
+    setFileDetail(null)
+    setFileContent("")
+    pageContentAvailable.current = false
+    void (async () => {
+      try {
+        const detail = await getDocument(selectedFile.id, controller.signal)
+        if (controller.signal.aborted) return
+        setFileDetail(detail)
+        if (!pageContentAvailable.current) setFileContent(detail.content ?? "")
+      } catch (reason) {
+        if (!controller.signal.aborted) setFileError(reason instanceof Error ? reason.message : "文件内容加载失败")
+      } finally {
+        if (!controller.signal.aborted) setFileLoading(false)
+      }
+    })()
+    return () => controller.abort()
+  }, [selectedFile])
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setContentPagesTotal(0)
+      return
+    }
+    const controller = new AbortController()
+    setPageLoading(true)
+    void getDocumentPages(selectedFile.id, contentPage, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setContentPagesTotal(result.total ?? 0)
+        if (result.items?.[0]?.text) {
+          pageContentAvailable.current = true
+          setFileContent(result.items[0].text)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setContentPagesTotal(0)
+      })
+      .finally(() => { if (!controller.signal.aborted) setPageLoading(false) })
+    return () => controller.abort()
+  }, [selectedFile, contentPage])
+
   const filteredTree = useMemo(() => filterTree(directories, treeSearch.trim().toLocaleLowerCase()), [directories, treeSearch])
   const directoryLookup = useMemo(() => new Map(flattenTree(directories).map((dir) => [dir.id, dir])), [directories])
   const selectedName = selectedDirectory === null ? "全部文件" : directoryLookup.get(selectedDirectory)?.name ?? "文件"
@@ -189,12 +252,12 @@ export function FilesPage() {
         </div>
         <label className="relative mx-3 mt-3 block"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" /><Input value={treeSearch} onChange={(event) => setTreeSearch(event.target.value)} placeholder="搜索目录" className="h-9 bg-slate-50 pl-9 text-xs" /></label>
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          <button onClick={() => { setSelectedDirectory(null); setPage(1) }} className={`mb-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-sm transition ${selectedDirectory === null ? "bg-sky-50 font-medium text-sky-900" : "text-slate-600 hover:bg-slate-50"}`}><FolderOpen className="size-4 text-amber-500" />全部文件</button>
-          {treeLoading ? <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-400"><LoaderCircle className="size-4 animate-spin" />加载目录…</div> : treeError ? <div className="px-3 py-3 text-xs text-red-600">{treeError}<button onClick={() => void loadDirectories()} className="ml-2 underline">重试</button></div> : filteredTree.length ? filteredTree.map((directory) => <DirectoryRow key={directory.id} directory={directory} depth={0} selectedId={selectedDirectory} expandedIds={expandedIds} forceExpanded={Boolean(treeSearch.trim())} onSelect={(id) => { setSelectedDirectory(id); setPage(1) }} onToggle={toggleDirectory} />) : <p className="px-3 py-4 text-xs text-slate-400">{treeSearch ? "没有匹配的目录" : "还没有目录"}</p>}
+          <button onClick={() => { setSelectedDirectory(null); setSelectedFile(null); setPage(1) }} className={`mb-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-sm transition ${selectedDirectory === null ? "bg-sky-50 font-medium text-sky-900" : "text-slate-600 hover:bg-slate-50"}`}><FolderOpen className="size-4 text-amber-500" />全部文件</button>
+          {treeLoading ? <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-400"><LoaderCircle className="size-4 animate-spin" />加载目录…</div> : treeError ? <div className="px-3 py-3 text-xs text-red-600">{treeError}<button onClick={() => void loadDirectories()} className="ml-2 underline">重试</button></div> : filteredTree.length ? filteredTree.map((directory) => <DirectoryRow key={directory.id} directory={directory} depth={0} selectedId={selectedDirectory} expandedIds={expandedIds} forceExpanded={Boolean(treeSearch.trim())} onSelect={(id) => { setSelectedDirectory(id); setSelectedFile(null); setPage(1) }} onToggle={toggleDirectory} />) : <p className="px-3 py-4 text-xs text-slate-400">{treeSearch ? "没有匹配的目录" : "还没有目录"}</p>}
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col bg-[#f8f9fb]">
+      <main className={`flex min-w-0 flex-col bg-[#f8f9fb] ${selectedFile ? "w-[280px] flex-none" : "flex-1"}`}>
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white px-6">
           <div className="min-w-0"><div className="flex items-center gap-2 text-xs text-slate-400"><span>文件</span><ChevronRight className="size-3" /><span className="truncate font-medium text-slate-700">{selectedName}</span></div></div>
           <div className="flex shrink-0 items-center gap-2"><label className="relative hidden w-56 sm:block"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索文件名" className="h-8 bg-slate-50 pl-9 text-xs" /></label><Button variant="outline" size="icon-sm" title="刷新" onClick={() => { void loadDirectories(); setRefreshKey((key) => key + 1) }}><RefreshCw className="size-3.5" /></Button></div>
@@ -205,16 +268,29 @@ export function FilesPage() {
           {filesError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{filesError}</div>}
           {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError}</div>}
           {loadingFiles ? <div className="flex min-h-56 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在加载文件…</div> : files.length ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="grid grid-cols-[minmax(0,1fr)_120px_110px_120px_40px] gap-4 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-[11px] font-medium text-slate-400"><span>文件名称</span><span>类型</span><span>大小</span><span>修改时间</span><span /></div>
-            {files.map((file) => <div key={file.id} className="grid grid-cols-[minmax(0,1fr)_120px_110px_120px_40px] items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70">
-              <div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={file} /></span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-700" title={file.title || file.name}>{file.title || file.name}</p><p className="mt-0.5 truncate text-[11px] text-slate-400">{file.name}</p></div></div>
-              <span className="truncate text-xs text-slate-500">{file.type || "文件"}</span><span className="text-xs text-slate-500">{formatSize(file.size)}</span><span className="text-xs text-slate-500">{formatDate(file.updated_time || file.created_time)}</span>
-              <button title="下载" onClick={() => { setDownloadError(""); void downloadDocument(file.id, file.title || file.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><FileText className="size-4" /></button>
+            <div className={`${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} grid gap-4 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-[11px] font-medium text-slate-400`}><span>文件名称</span>{!selectedFile && <><span>类型</span><span>大小</span><span>修改时间</span><span /></>}</div>
+            {files.map((file) => <div key={file.id} role="button" tabIndex={0} onClick={() => { setSelectedFile(file); setContentPage(1) }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedFile(file); setContentPage(1) } }} className={`grid ${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} cursor-pointer items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70 ${selectedFile?.id === file.id ? "bg-sky-50/70" : ""}`}>
+              <div className={`flex min-w-0 items-center ${selectedFile ? "gap-2" : "gap-3"}`}><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={file} /></span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-700" title={file.title || file.name}>{file.title || file.name}</p>{!selectedFile && <p className="mt-0.5 truncate text-[11px] text-slate-400">{file.name}</p>}</div></div>
+              {!selectedFile && <><span className="truncate text-xs text-slate-500">{file.type || "文件"}</span><span className="text-xs text-slate-500">{formatSize(file.size)}</span><span className="text-xs text-slate-500">{formatDate(file.updated_time || file.created_time)}</span>
+              <button title="下载" onClick={(event) => { event.stopPropagation(); setDownloadError(""); void downloadDocument(file.id, file.title || file.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><FileText className="size-4" /></button></>}
             </div>)}
           </div> : <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/70 px-6 text-center"><div className="mb-3 flex size-12 items-center justify-center rounded-xl bg-slate-100 text-slate-400"><Folder className="size-6" /></div><p className="text-sm font-medium text-slate-700">{query ? "没有找到匹配文件" : "这个目录下还没有文件"}</p><p className="mt-1 text-xs text-slate-400">上传或添加文件后会显示在这里</p></div>}
           {!loadingFiles && totalPages > 1 && <div className="mt-4 flex items-center justify-end gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>上一页</Button><span className="px-2 text-xs text-slate-500">{page} / {totalPages}</span><Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>下一页</Button></div>}
         </div>
       </main>
+
+      {selectedFile && <aside className="flex min-w-[400px] flex-1 flex-col border-l border-slate-200 bg-white">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-100 px-4"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={selectedFile} /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-800" title={fileDetail?.title || selectedFile.title || selectedFile.name}>{fileDetail?.title || selectedFile.title || selectedFile.name}</p><p className="mt-0.5 truncate text-[11px] text-slate-400">{fileDetail?.type || selectedFile.type || "文件内容"}</p></div><button title="下载文件" aria-label="下载文件" onClick={() => { setDownloadError(""); void downloadDocument(selectedFile.id, selectedFile.title || selectedFile.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Download className="size-4" /></button><button aria-label="关闭文件预览" onClick={() => setSelectedFile(null)} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="size-4" /></button></header>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {fileLoading || pageLoading ? <div className="flex h-full min-h-48 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在读取文件内容…</div>
+            : fileError ? <div role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{fileError}</div>
+              : fileDetail?.html || (fileDetail?.type === "html" || fileDetail?.type === "rss_article") ? <iframe title={fileDetail.title || fileDetail.name} srcDoc={fileDetail.html || fileContent} sandbox="allow-same-origin allow-popups" className="h-full min-h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
+                : fileContent ? <div className="prose prose-sm max-w-none break-words text-slate-700"><MarkdownContent content={fileContent} /></div>
+                  : fileDetail?.file ? <iframe title={fileDetail.title || fileDetail.name} src={`${import.meta.env.VITE_API_BASE_URL || "http://172.16.1.16:8001"}/api/v1/sys/docs/preview/${encodeURI(fileDetail.file)}`} className="h-full min-h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
+                    : <div className="flex min-h-48 items-center justify-center text-sm text-slate-400">这个文件还没有可预览的内容</div>}
+        </div>
+        {contentPagesTotal > 1 && <footer className="flex h-12 shrink-0 items-center justify-center gap-3 border-t border-slate-100 text-xs text-slate-500"><Button variant="outline" size="sm" disabled={contentPage <= 1 || pageLoading} onClick={() => setContentPage((current) => Math.max(1, current - 1))}><ChevronLeft className="size-3.5" />上一页</Button><span>{contentPage} / {contentPagesTotal}</span><Button variant="outline" size="sm" disabled={contentPage >= contentPagesTotal || pageLoading} onClick={() => setContentPage((current) => Math.min(contentPagesTotal, current + 1))}>下一页<ChevronRight className="size-3.5" /></Button></footer>}
+      </aside>}
 
       {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreate(false) }}><form onSubmit={submitCreateDirectory} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="font-semibold text-slate-900">新建目录</h2><p className="mt-1 text-xs text-slate-500">位置：{selectedName}</p></div><button type="button" onClick={() => setShowCreate(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-4" /></button></div><label className="block text-sm font-medium text-slate-700">目录名称<Input autoFocus required value={newDirectoryName} onChange={(event) => setNewDirectoryName(event.target.value)} className="mt-2" placeholder="请输入目录名称" /></label>{createError && <p role="alert" className="mt-3 text-xs text-red-600">{createError}</p>}<div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setShowCreate(false)}>取消</Button><Button type="submit" disabled={creating}>{creating ? "正在创建…" : "创建目录"}</Button></div></form></div>}
     </div>
