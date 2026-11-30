@@ -36,6 +36,42 @@ interface UploadItem {
   error?: string
 }
 
+interface DroppedUpload {
+  file: File
+  directoryId?: number
+}
+
+interface DroppedEntry {
+  name: string
+  isFile: boolean
+  isDirectory: boolean
+  file?: (success: (file: File) => void, error?: (reason: DOMException) => void) => void
+  createReader?: () => { readEntries: (success: (entries: DroppedEntry[]) => void, error?: (reason: DOMException) => void) => void }
+}
+
+function getDroppedEntry(item: DataTransferItem): DroppedEntry | null {
+  const legacyItem = item as DataTransferItem & { webkitGetAsEntry?: () => DroppedEntry | null }
+  return legacyItem.webkitGetAsEntry?.() ?? null
+}
+
+function readEntryFile(entry: DroppedEntry) {
+  return new Promise<File>((resolve, reject) => {
+    if (!entry.file) return reject(new Error(`无法读取文件：${entry.name}`))
+    entry.file(resolve, reject)
+  })
+}
+
+async function readDirectoryEntries(entry: DroppedEntry) {
+  if (!entry.createReader) throw new Error(`无法读取目录：${entry.name}`)
+  const reader = entry.createReader()
+  const entries: DroppedEntry[] = []
+  while (true) {
+    const batch = await new Promise<DroppedEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
+    if (!batch.length) return entries
+    entries.push(...batch)
+  }
+}
+
 function filterTree(nodes: DirectoryItem[], query: string): DirectoryItem[] {
   if (!query) return nodes
   return nodes.flatMap((node) => {
@@ -333,22 +369,22 @@ export function FilesPage() {
     }
   }
 
-  const handleDroppedFiles = (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList).filter((file) => file.name)
-    if (!incoming.length) return
-    const batch = incoming.map((file) => ({ file, key: `${Date.now()}-${Math.random().toString(36).slice(2)}` }))
+  const queueUploads = (incoming: DroppedUpload[]) => {
+    const validUploads = incoming.filter(({ file }) => file.name)
+    if (!validUploads.length) return
+    const batch = validUploads.map((upload) => ({ ...upload, key: `${Date.now()}-${Math.random().toString(36).slice(2)}` }))
     setUploads((current) => [...current, ...batch.map(({ file, key }) => ({ key, name: file.name, progress: 0, status: "uploading" as const }))])
     const queue = [...batch]
     const uploadWorker = async () => {
       let next: typeof batch[number] | undefined
       while ((next = queue.shift())) {
-        const { file, key } = next
+        const { file, key, directoryId } = next
         try {
           const docId = await uploadDocument(file, (progress) => {
             setUploads((current) => current.map((item) => item.key === key ? { ...item, progress } : item))
           })
           setUploads((current) => current.map((item) => item.key === key ? { ...item, status: "parsing", progress: 0, docId } : item))
-          await parseDocument(docId, file.name, selectedDirectory ?? undefined)
+          await parseDocument(docId, file.name, directoryId)
           setRefreshKey((value) => value + 1)
         } catch (reason) {
           setUploads((current) => current.map((item) => item.key === key ? { ...item, status: "error", error: reason instanceof Error ? reason.message : "上传失败" } : item))
@@ -356,6 +392,55 @@ export function FilesPage() {
       }
     }
     void Promise.all(Array.from({ length: Math.min(3, queue.length) }, () => uploadWorker()))
+  }
+
+  const handleDroppedFiles = (fileList: FileList | File[], targetDirectoryId = selectedDirectory ?? undefined) => {
+    queueUploads(Array.from(fileList).map((file) => ({ file, directoryId: targetDirectoryId })))
+  }
+
+  const handleDroppedItems = async (items: DataTransferItemList, fallbackFiles: FileList) => {
+    const entries = Array.from(items).map(getDroppedEntry).filter((entry): entry is DroppedEntry => Boolean(entry))
+    if (!entries.length || !entries.some((entry) => entry.isDirectory)) {
+      handleDroppedFiles(fallbackFiles)
+      return
+    }
+
+    const uploadsToStart: DroppedUpload[] = []
+    const importEntry = async (entry: DroppedEntry, parentId?: number): Promise<void> => {
+      if (entry.isFile) {
+        uploadsToStart.push({ file: await readEntryFile(entry), directoryId: parentId })
+        return
+      }
+      if (!entry.isDirectory) return
+      const created = await createDirectory(entry.name, parentId)
+      const children = await readDirectoryEntries(entry)
+      for (const child of children) await importEntry(child, created.id)
+    }
+
+    try {
+      for (const entry of entries) await importEntry(entry, selectedDirectory ?? undefined)
+      await loadDirectories()
+      setRefreshKey((key) => key + 1)
+      queueUploads(uploadsToStart)
+    } catch (reason) {
+      setDirectoryActionError(reason instanceof Error ? reason.message : "导入文件夹失败")
+      if (uploadsToStart.length) {
+        // Preserve each imported file's parent directory if a later folder fails.
+        const partialFiles = uploadsToStart
+        const pending = partialFiles.map((upload) => ({ ...upload, key: `${Date.now()}-${Math.random().toString(36).slice(2)}` }))
+        setUploads((current) => [...current, ...pending.map(({ file, key }) => ({ key, name: file.name, progress: 0, status: "uploading" as const }))])
+        for (const upload of pending) {
+          void uploadDocument(upload.file, (progress) => setUploads((current) => current.map((item) => item.key === upload.key ? { ...item, progress } : item)))
+            .then(async (docId) => {
+              setUploads((current) => current.map((item) => item.key === upload.key ? { ...item, docId, status: "parsing", progress: 0 } : item))
+              await parseDocument(docId, upload.file.name, upload.directoryId)
+              setRefreshKey((key) => key + 1)
+            })
+            .catch((error: unknown) => setUploads((current) => current.map((item) => item.key === upload.key ? { ...item, status: "error", error: error instanceof Error ? error.message : "上传失败" } : item)))
+        }
+        await loadDirectories()
+      }
+    }
   }
 
   const submitDirectory = async (event: FormEvent<HTMLFormElement>) => {
@@ -404,7 +489,7 @@ export function FilesPage() {
           <div className="flex shrink-0 items-center gap-2"><label className="relative hidden w-56 sm:block"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索文件名" className="h-8 bg-slate-50 pl-9 text-xs" /></label><input ref={fileInputRef} type="file" multiple className="hidden" onChange={(event) => { if (event.currentTarget.files) handleDroppedFiles(event.currentTarget.files); event.currentTarget.value = "" }} /><Button variant="outline" size="icon-sm" title="上传文件" onClick={() => fileInputRef.current?.click()}><Upload className="size-3.5" /></Button><Button variant="outline" size="icon-sm" title="刷新" onClick={() => { void loadDirectories(); setRefreshKey((key) => key + 1) }}><RefreshCw className="size-3.5" /></Button></div>
         </header>
 
-        <div className={`relative min-h-0 flex-1 overflow-y-auto p-5 sm:p-7 ${isDraggingFiles ? "bg-sky-50/70" : ""}`} onDragEnter={(event) => { event.preventDefault(); setIsDraggingFiles(true) }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy" }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDraggingFiles(false) }} onDrop={(event) => { event.preventDefault(); setIsDraggingFiles(false); handleDroppedFiles(event.dataTransfer.files) }}>
+        <div className={`relative min-h-0 flex-1 overflow-y-auto p-5 sm:p-7 ${isDraggingFiles ? "bg-sky-50/70" : ""}`} onDragEnter={(event) => { event.preventDefault(); setIsDraggingFiles(true) }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy" }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDraggingFiles(false) }} onDrop={(event) => { event.preventDefault(); setIsDraggingFiles(false); void handleDroppedItems(event.dataTransfer.items, event.dataTransfer.files) }}>
           {uploads.length > 0 && <div className="mb-5 space-y-2">{uploads.map((upload) => <div key={upload.key} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"><File className="size-4 shrink-0 text-slate-400" /><span className="min-w-0 flex-1 truncate text-slate-700" title={upload.name}>{upload.name}</span><span className={upload.status === "error" ? "text-red-600" : "text-slate-500"}>{upload.status === "uploading" ? `上传中 ${upload.progress}%` : upload.status === "parsing" ? `解析中 ${upload.progress}%` : upload.status === "done" ? "完成" : upload.error || "失败"}</span>{upload.status === "uploading" || upload.status === "parsing" ? <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-sky-600 transition-all" style={{ width: `${upload.progress}%` }} /></div> : <button aria-label="移除上传状态" onClick={() => setUploads((current) => current.filter((item) => item.key !== upload.key))} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-3.5" /></button>}</div>)}</div>}
           <div className="mb-4 flex items-end justify-between"><div><h2 className="text-xl font-semibold tracking-tight text-slate-900">{selectedName}</h2><p className="mt-1 text-xs text-slate-500">{total} 个文件</p></div><span className="text-xs text-slate-400">第 {page} / {totalPages} 页</span></div>
           {filesError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{filesError}</div>}
@@ -418,7 +503,7 @@ export function FilesPage() {
             </div>)}
           </div> : <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/70 px-6 text-center"><div className="mb-3 flex size-12 items-center justify-center rounded-xl bg-slate-100 text-slate-400"><Folder className="size-6" /></div><p className="text-sm font-medium text-slate-700">{query ? "没有找到匹配文件" : "这个目录下还没有文件"}</p><p className="mt-1 text-xs text-slate-400">上传或添加文件后会显示在这里</p></div>}
           {!loadingFiles && totalPages > 1 && <div className="mt-4 flex items-center justify-end gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>上一页</Button><span className="px-2 text-xs text-slate-500">{page} / {totalPages}</span><Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>下一页</Button></div>}
-          {isDraggingFiles && <div className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-500 bg-sky-50/95 text-center shadow-sm"><Upload className="mb-3 size-8 text-sky-600" /><p className="text-sm font-semibold text-sky-900">松开鼠标以上传文件</p><p className="mt-1 text-xs text-sky-700">文件将上传到“{selectedName}”</p></div>}
+          {isDraggingFiles && <div className="pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-500 bg-sky-50/95 text-center shadow-sm"><Upload className="mb-3 size-8 text-sky-600" /><p className="text-sm font-semibold text-sky-900">松开鼠标以上传文件或文件夹</p><p className="mt-1 text-xs text-sky-700">文件夹会自动创建并保留目录结构</p></div>}
         </div>
       </main>
 
