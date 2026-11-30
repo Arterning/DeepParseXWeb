@@ -359,7 +359,7 @@ export function FilesPage() {
           {fileLoading || pageLoading ? <div className="flex h-full min-h-48 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在读取文件内容…</div>
             : fileError ? <div role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{fileError}</div>
               : fileDetail?.html || (fileDetail?.type === "html" || fileDetail?.type === "rss_article") ? <iframe title={fileDetail.title || fileDetail.name} srcDoc={fileDetail.html || fileContent} sandbox="allow-same-origin allow-popups" className="h-full min-h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
-                : fileContent ? <div className="prose prose-sm max-w-none break-words text-slate-700"><MarkdownContent content={fileContent} /></div>
+                : fileContent ? <div className="max-w-none break-words whitespace-pre-wrap text-slate-700"><MarkdownContent content={fileContent} /></div>
                   : fileDetail?.file ? <iframe title={fileDetail.title || fileDetail.name} src={`${import.meta.env.VITE_API_BASE_URL || "http://172.16.1.16:8001"}/api/v1/sys/docs/preview/${encodeURI(fileDetail.file)}`} className="h-full min-h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
                     : <div className="flex min-h-48 items-center justify-center text-sm text-slate-400">这个文件还没有可预览的内容</div>}
         </div>
