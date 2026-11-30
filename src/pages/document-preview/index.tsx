@@ -4,9 +4,11 @@ import { Download, FileText, LoaderCircle } from "lucide-react"
 
 import { downloadDocument, getDocument, getDocumentPages, type DocumentDetails } from "@/api/chat-workspace"
 import { MarkdownContent } from "@/components/markdown-content"
+import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 
 export function DocumentPreviewPage() {
+  const { theme } = useTheme()
   const { id } = useParams()
   const documentId = Number(id)
   const [document, setDocument] = useState<DocumentDetails | null>(null)
@@ -66,6 +68,13 @@ export function DocumentPreviewPage() {
   const previewUrl = document?.file
     ? `${import.meta.env.VITE_API_BASE_URL || "http://172.16.1.16:8001"}/api/v1/sys/docs/preview/${encodeURI(document.file)}`
     : ""
+  const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+  const htmlContent = document?.html || content
+  const themedHtml = isDark
+    ? htmlContent.includes("</head>")
+      ? htmlContent.replace(/<\/head>/i, '<style>html{color-scheme:dark}body{background:#0f172a!important;color:#e2e8f0!important}body *:not(svg):not(path){color:#e2e8f0!important;border-color:#334155!important}a{color:#7dd3fc!important}</style></head>')
+      : `<style>html{color-scheme:dark}body{background:#0f172a!important;color:#e2e8f0!important}body *:not(svg):not(path){color:#e2e8f0!important;border-color:#334155!important}a{color:#7dd3fc!important}</style>${htmlContent}`
+    : htmlContent
 
   return (
     <main className="flex h-svh flex-col bg-[#f8f9fb] text-slate-900">
@@ -79,8 +88,8 @@ export function DocumentPreviewPage() {
         <div className="mx-auto min-h-full max-w-5xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
           {loading || pageLoading ? <div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在加载文件内容…</div>
             : error ? <div role="alert" className="flex min-h-[50vh] items-center justify-center text-sm text-red-600">{error}</div>
-              : document?.html || document?.type === "html" || document?.type === "rss_article" ? <iframe title={document.title || document.name} srcDoc={document.html || content} sandbox="allow-same-origin allow-popups" className="h-[calc(100svh-144px)] min-h-[60vh] w-full rounded-lg border border-slate-200 bg-white" />
-                : content ? <div className="break-words whitespace-pre-wrap text-slate-800"><MarkdownContent content={content} /></div>
+              : document?.html || document?.type === "html" || document?.type === "rss_article" ? <iframe title={document.title || document.name} srcDoc={themedHtml} sandbox="allow-same-origin allow-popups" className="h-[calc(100svh-144px)] min-h-[60vh] w-full rounded-lg border border-slate-200 bg-white" />
+                : content ? <div className="document-preview-content break-words whitespace-pre-wrap text-slate-800"><MarkdownContent content={content} /></div>
                   : previewUrl ? <iframe title={document?.title || document?.name || "文件预览"} src={previewUrl} className="h-[calc(100svh-144px)] min-h-[60vh] w-full rounded-lg border border-slate-200 bg-white" />
                     : <div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-400">该文件暂无可预览内容</div>}
         </div>

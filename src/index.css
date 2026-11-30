@@ -154,3 +154,5 @@
 .dark [class~="hover:bg-slate-50"]:hover,
 .dark [class~="hover:bg-slate-50/70"]:hover,
 .dark [class~="hover:bg-slate-100"]:hover { background-color: var(--accent); }
+.dark .document-preview-content { color: var(--foreground) !important; }
+.dark .document-preview-content :is(p, li, blockquote, td, th, h1, h2, h3, h4, h5, h6) { color: var(--foreground) !important; }
