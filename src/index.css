@@ -128,3 +128,29 @@
     @apply font-sans;
     }
 }
+
+/* The migrated workspace still uses a few fixed slate utility colors. Keep
+   those surfaces readable when the shared theme provider applies `.dark`. */
+.dark [class~="bg-[#f8f9fb]"] { background-color: var(--background); }
+.dark [class~="bg-white"],
+.dark [class~="bg-white/80"] { background-color: var(--card); }
+.dark [class~="bg-slate-50"],
+.dark [class~="bg-slate-50/70"] { background-color: var(--muted); }
+.dark [class~="bg-slate-100"] { background-color: color-mix(in oklch, var(--muted), var(--foreground) 4%); }
+.dark [class~="bg-sky-50"],
+.dark [class~="bg-sky-50/70"] { background-color: color-mix(in oklch, var(--background), #075985 22%); }
+.dark [class~="text-slate-900"],
+.dark [class~="text-slate-800"],
+.dark [class~="text-slate-700"] { color: var(--foreground); }
+.dark [class~="text-slate-600"],
+.dark [class~="text-slate-500"],
+.dark [class~="text-slate-400"] { color: var(--muted-foreground); }
+.dark [class~="text-sky-900"],
+.dark [class~="text-sky-800"] { color: oklch(0.82 0.1 220); }
+.dark [class~="border-slate-100"],
+.dark [class~="border-slate-200"],
+.dark [class~="border-slate-200/80"],
+.dark [class~="border-slate-300"] { border-color: var(--border); }
+.dark [class~="hover:bg-slate-50"]:hover,
+.dark [class~="hover:bg-slate-50/70"]:hover,
+.dark [class~="hover:bg-slate-100"]:hover { background-color: var(--accent); }

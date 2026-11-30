@@ -9,6 +9,7 @@ import {
   Pin,
   Plus,
   Search,
+  Settings,
   Trash2,
   X,
 } from "lucide-react"
@@ -123,10 +124,11 @@ export function WorkspaceLayout() {
   const navigate = useNavigate()
   const showSessions = location.pathname.startsWith("/chat")
   const showFiles = location.pathname.startsWith("/files")
+  const showSettings = location.pathname.startsWith("/settings")
 
   return (
-    <div className="flex h-svh min-h-0 overflow-hidden bg-[#f8f9fb] text-slate-900">
-      <aside className="flex h-full min-h-0 w-[248px] shrink-0 flex-col border-r border-slate-200/80 bg-white px-4 py-5">
+    <div className="flex h-svh min-h-0 overflow-hidden bg-background text-foreground">
+      <aside className="flex h-full min-h-0 w-[248px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-4 py-5 text-sidebar-foreground">
         <div className="flex items-center gap-3 px-2"><div className="flex size-9 items-center justify-center rounded-xl bg-[#163b62] text-white"><Command className="size-[18px]" /></div><div className="font-semibold tracking-tight">LDA <span className="font-normal text-slate-500">Workspace</span></div></div>
         <nav className="mt-10 space-y-1" aria-label="主导航">
           <NavLink to="/" end className={({ isActive }) => `flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${isActive ? "bg-sky-50 font-medium text-sky-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><Home className="size-[17px]" />首页</NavLink>
@@ -137,10 +139,10 @@ export function WorkspaceLayout() {
           <button onClick={() => navigate("/chat")} className="mt-5 flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 transition hover:bg-slate-50"><Plus className="size-3.5" />新建对话</button>
           <SessionList />
         </>}
-        <div className="mt-auto rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5"><div className="text-sm font-medium">LDA Workspace</div><div className="mt-1 text-xs text-slate-500">知识探索与协作</div></div>
+        <NavLink to="/settings" className={({ isActive }) => `mt-auto flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${isActive ? "bg-sky-50 font-medium text-sky-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><Settings className="size-[17px]" />设置</NavLink>
       </aside>
       <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        <header className="flex h-[68px] items-center justify-between border-b border-slate-200/80 bg-white/80 px-8"><div className="text-sm text-slate-500">工作空间 <span className="mx-2 text-slate-300">/</span><span className="font-medium text-slate-800">{showSessions ? "对话" : showFiles ? "文件" : "首页"}</span></div><div className="flex size-8 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-800">{(localStorage.getItem("lda-remembered-username") || "L").slice(0, 1).toUpperCase()}</div></header>
+        <header className="flex h-[68px] items-center justify-between border-b border-border bg-background px-8"><div className="text-sm text-muted-foreground">工作空间 <span className="mx-2 text-slate-300">/</span><span className="font-medium text-foreground">{showSessions ? "对话" : showFiles ? "文件" : showSettings ? "设置" : "首页"}</span></div><div className="flex size-8 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-800">{(localStorage.getItem("lda-remembered-username") || "L").slice(0, 1).toUpperCase()}</div></header>
         <Outlet />
       </main>
     </div>
