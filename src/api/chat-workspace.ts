@@ -5,6 +5,9 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://172.16.1.16:80
 export interface DirectoryItem {
   id: number
   name: string
+  parent_id?: number | null
+  remark?: string
+  created_time?: string
   children?: DirectoryItem[]
 }
 
@@ -43,6 +46,25 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const getDirectories = () => request<DirectoryItem[]>("/api/v1/sys/doc_dirs")
 export const getDocument = (id: number) => request<DocumentDetails>(`/api/v1/sys/docs/${id}`)
 export const ensureBrowserRuntime = () => request<BrowserRuntime>("/api/v1/sys/browser-runtime/ensure", { method: "POST" })
+
+export interface DocumentListResult {
+  items: DocumentDetails[]
+  total: number
+  page: number
+  size: number
+}
+
+export function getDocuments(params: { doc_dir_id?: number; page: number; size: number; name?: string }, signal?: AbortSignal) {
+  const query = new URLSearchParams({ page: String(params.page), size: String(params.size) })
+  if (params.doc_dir_id !== undefined) query.set("doc_dir_id", String(params.doc_dir_id))
+  if (params.name) query.set("name", params.name)
+  return request<DocumentListResult>(`/api/v1/sys/docs?${query}`, { signal })
+}
+
+export const createDirectory = (name: string, parent_id?: number) => request<{ id: number }>("/api/v1/sys/doc_dirs", {
+  method: "POST",
+  body: JSON.stringify({ name, parent_id }),
+})
 
 export async function downloadDocument(id: number, name: string) {
   const token = localStorage.getItem(TOKEN_KEY)

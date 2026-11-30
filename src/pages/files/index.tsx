@@ -1,0 +1,222 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react"
+import {
+  ChevronRight,
+  File,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  FolderOpen,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react"
+
+import { createDirectory, downloadDocument, getDirectories, getDocuments, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+
+const PAGE_SIZE = 30
+
+function filterTree(nodes: DirectoryItem[], query: string): DirectoryItem[] {
+  if (!query) return nodes
+  return nodes.flatMap((node) => {
+    const children = filterTree(node.children ?? [], query)
+    return node.name.toLocaleLowerCase().includes(query) || children.length
+      ? [{ ...node, children: node.name.toLocaleLowerCase().includes(query) ? node.children : children }]
+      : []
+  })
+}
+
+function flattenTree(nodes: DirectoryItem[]): DirectoryItem[] {
+  return nodes.flatMap((node) => [node, ...flattenTree(node.children ?? [])])
+}
+
+function formatSize(size?: number) {
+  if (!size) return "—"
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatDate(value?: string) {
+  if (!value) return "—"
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }).format(date)
+}
+
+function FileIcon({ file }: { file: DocumentDetails }) {
+  const name = (file.name || file.title || "").toLowerCase()
+  if (/\.(png|jpe?g|gif|webp|svg|bmp)$/.test(name)) return <FileImage className="size-4 text-violet-500" />
+  if (/\.(xlsx?|csv)$/.test(name)) return <FileSpreadsheet className="size-4 text-emerald-600" />
+  if (/\.(md|txt|pdf|docx?)$/.test(name)) return <FileText className="size-4 text-sky-600" />
+  return <File className="size-4 text-slate-400" />
+}
+
+function DirectoryRow({
+  directory,
+  depth,
+  selectedId,
+  expandedIds,
+  forceExpanded,
+  onSelect,
+  onToggle,
+}: {
+  directory: DirectoryItem
+  depth: number
+  selectedId: number | null
+  expandedIds: Set<number>
+  forceExpanded: boolean
+  onSelect: (id: number) => void
+  onToggle: (id: number) => void
+}) {
+  const hasChildren = Boolean(directory.children?.length)
+  const expanded = forceExpanded || expandedIds.has(directory.id)
+  return (
+    <div>
+      <div className={`group flex h-9 items-center rounded-lg pr-2 transition ${selectedId === directory.id ? "bg-sky-50 text-sky-900" : "text-slate-600 hover:bg-slate-50"}`} style={{ paddingLeft: `${8 + depth * 16}px` }}>
+        <button onClick={() => hasChildren && onToggle(directory.id)} disabled={!hasChildren} aria-label={expanded ? "收起子目录" : "展开子目录"} className="flex size-6 shrink-0 items-center justify-center rounded text-slate-400 disabled:opacity-30"><ChevronRight className={`size-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} /></button>
+        <button onClick={() => onSelect(directory.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
+          {expanded ? <FolderOpen className="size-4 shrink-0 text-amber-500" /> : <Folder className="size-4 shrink-0 text-amber-500" />}
+          <span className="truncate">{directory.name}</span>
+        </button>
+      </div>
+      {expanded && directory.children?.map((child) => <DirectoryRow key={child.id} directory={child} depth={depth + 1} selectedId={selectedId} expandedIds={expandedIds} forceExpanded={forceExpanded} onSelect={onSelect} onToggle={onToggle} />)}
+    </div>
+  )
+}
+
+export function FilesPage() {
+  const [directories, setDirectories] = useState<DirectoryItem[]>([])
+  const [selectedDirectory, setSelectedDirectory] = useState<number | null>(null)
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
+  const [treeLoading, setTreeLoading] = useState(true)
+  const [treeError, setTreeError] = useState("")
+  const [files, setFiles] = useState<DocumentDetails[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [loadingFiles, setLoadingFiles] = useState(false)
+  const [filesError, setFilesError] = useState("")
+  const [search, setSearch] = useState("")
+  const [treeSearch, setTreeSearch] = useState("")
+  const [query, setQuery] = useState("")
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [showCreate, setShowCreate] = useState(false)
+  const [newDirectoryName, setNewDirectoryName] = useState("")
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState("")
+  const [downloadError, setDownloadError] = useState("")
+
+  const loadDirectories = async () => {
+    setTreeLoading(true)
+    setTreeError("")
+    try {
+      const tree = await getDirectories()
+      setDirectories(tree)
+      setExpandedIds((current) => current.size ? current : new Set(tree.map((dir) => dir.id)))
+    } catch (reason) {
+      setTreeError(reason instanceof Error ? reason.message : "目录加载失败")
+    } finally {
+      setTreeLoading(false)
+    }
+  }
+
+  useEffect(() => { void loadDirectories() }, [])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPage(1)
+      setQuery(search.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoadingFiles(true)
+    setFilesError("")
+    void getDocuments({ doc_dir_id: selectedDirectory ?? undefined, page, size: PAGE_SIZE, name: query || undefined }, controller.signal)
+      .then((result) => {
+        setFiles(result.items ?? [])
+        setTotal(result.total ?? 0)
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setFilesError(reason instanceof Error ? reason.message : "文件加载失败")
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoadingFiles(false) })
+    return () => controller.abort()
+  }, [selectedDirectory, page, query, refreshKey])
+
+  const filteredTree = useMemo(() => filterTree(directories, treeSearch.trim().toLocaleLowerCase()), [directories, treeSearch])
+  const directoryLookup = useMemo(() => new Map(flattenTree(directories).map((dir) => [dir.id, dir])), [directories])
+  const selectedName = selectedDirectory === null ? "全部文件" : directoryLookup.get(selectedDirectory)?.name ?? "文件"
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  const toggleDirectory = (id: number) => setExpandedIds((current) => {
+    const next = new Set(current)
+    next.has(id) ? next.delete(id) : next.add(id)
+    return next
+  })
+
+  const submitCreateDirectory = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const name = newDirectoryName.trim()
+    if (!name || creating) return
+    setCreating(true)
+    setCreateError("")
+    try {
+      await createDirectory(name, selectedDirectory ?? undefined)
+      setShowCreate(false)
+      setNewDirectoryName("")
+      await loadDirectories()
+      setRefreshKey((key) => key + 1)
+      if (selectedDirectory !== null) setExpandedIds((current) => new Set(current).add(selectedDirectory))
+    } catch (reason) {
+      setCreateError(reason instanceof Error ? reason.message : "创建目录失败")
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <div className="flex h-[calc(100svh-68px)] min-h-0">
+      <aside className="flex w-[300px] shrink-0 flex-col border-r border-slate-200 bg-white">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 px-4">
+          <div><h1 className="text-sm font-semibold text-slate-800">目录</h1><p className="mt-0.5 text-[11px] text-slate-400">浏览知识库文件</p></div>
+          <Button variant="ghost" size="icon-sm" title={selectedDirectory === null ? "新建根目录" : "在当前目录中新建子目录"} onClick={() => { setNewDirectoryName(""); setCreateError(""); setShowCreate(true) }}><Plus className="size-4" /></Button>
+        </div>
+        <label className="relative mx-3 mt-3 block"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" /><Input value={treeSearch} onChange={(event) => setTreeSearch(event.target.value)} placeholder="搜索目录" className="h-9 bg-slate-50 pl-9 text-xs" /></label>
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <button onClick={() => { setSelectedDirectory(null); setPage(1) }} className={`mb-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-sm transition ${selectedDirectory === null ? "bg-sky-50 font-medium text-sky-900" : "text-slate-600 hover:bg-slate-50"}`}><FolderOpen className="size-4 text-amber-500" />全部文件</button>
+          {treeLoading ? <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-400"><LoaderCircle className="size-4 animate-spin" />加载目录…</div> : treeError ? <div className="px-3 py-3 text-xs text-red-600">{treeError}<button onClick={() => void loadDirectories()} className="ml-2 underline">重试</button></div> : filteredTree.length ? filteredTree.map((directory) => <DirectoryRow key={directory.id} directory={directory} depth={0} selectedId={selectedDirectory} expandedIds={expandedIds} forceExpanded={Boolean(treeSearch.trim())} onSelect={(id) => { setSelectedDirectory(id); setPage(1) }} onToggle={toggleDirectory} />) : <p className="px-3 py-4 text-xs text-slate-400">{treeSearch ? "没有匹配的目录" : "还没有目录"}</p>}
+        </div>
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col bg-[#f8f9fb]">
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white px-6">
+          <div className="min-w-0"><div className="flex items-center gap-2 text-xs text-slate-400"><span>文件</span><ChevronRight className="size-3" /><span className="truncate font-medium text-slate-700">{selectedName}</span></div></div>
+          <div className="flex shrink-0 items-center gap-2"><label className="relative hidden w-56 sm:block"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索文件名" className="h-8 bg-slate-50 pl-9 text-xs" /></label><Button variant="outline" size="icon-sm" title="刷新" onClick={() => { void loadDirectories(); setRefreshKey((key) => key + 1) }}><RefreshCw className="size-3.5" /></Button></div>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-7">
+          <div className="mb-4 flex items-end justify-between"><div><h2 className="text-xl font-semibold tracking-tight text-slate-900">{selectedName}</h2><p className="mt-1 text-xs text-slate-500">{total} 个文件</p></div><span className="text-xs text-slate-400">第 {page} / {totalPages} 页</span></div>
+          {filesError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{filesError}</div>}
+          {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError}</div>}
+          {loadingFiles ? <div className="flex min-h-56 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在加载文件…</div> : files.length ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="grid grid-cols-[minmax(0,1fr)_120px_110px_120px_40px] gap-4 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-[11px] font-medium text-slate-400"><span>文件名称</span><span>类型</span><span>大小</span><span>修改时间</span><span /></div>
+            {files.map((file) => <div key={file.id} className="grid grid-cols-[minmax(0,1fr)_120px_110px_120px_40px] items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70">
+              <div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={file} /></span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-700" title={file.title || file.name}>{file.title || file.name}</p><p className="mt-0.5 truncate text-[11px] text-slate-400">{file.name}</p></div></div>
+              <span className="truncate text-xs text-slate-500">{file.type || "文件"}</span><span className="text-xs text-slate-500">{formatSize(file.size)}</span><span className="text-xs text-slate-500">{formatDate(file.updated_time || file.created_time)}</span>
+              <button title="下载" onClick={() => { setDownloadError(""); void downloadDocument(file.id, file.title || file.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><FileText className="size-4" /></button>
+            </div>)}
+          </div> : <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/70 px-6 text-center"><div className="mb-3 flex size-12 items-center justify-center rounded-xl bg-slate-100 text-slate-400"><Folder className="size-6" /></div><p className="text-sm font-medium text-slate-700">{query ? "没有找到匹配文件" : "这个目录下还没有文件"}</p><p className="mt-1 text-xs text-slate-400">上传或添加文件后会显示在这里</p></div>}
+          {!loadingFiles && totalPages > 1 && <div className="mt-4 flex items-center justify-end gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>上一页</Button><span className="px-2 text-xs text-slate-500">{page} / {totalPages}</span><Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>下一页</Button></div>}
+        </div>
+      </main>
+
+      {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreate(false) }}><form onSubmit={submitCreateDirectory} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="font-semibold text-slate-900">新建目录</h2><p className="mt-1 text-xs text-slate-500">位置：{selectedName}</p></div><button type="button" onClick={() => setShowCreate(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-4" /></button></div><label className="block text-sm font-medium text-slate-700">目录名称<Input autoFocus required value={newDirectoryName} onChange={(event) => setNewDirectoryName(event.target.value)} className="mt-2" placeholder="请输入目录名称" /></label>{createError && <p role="alert" className="mt-3 text-xs text-red-600">{createError}</p>}<div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setShowCreate(false)}>取消</Button><Button type="submit" disabled={creating}>{creating ? "正在创建…" : "创建目录"}</Button></div></form></div>}
+    </div>
+  )
+}

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 import {
   Command,
   Home,
+  FolderTree,
   MessageSquareText,
   Pencil,
   Pin,
@@ -121,6 +122,7 @@ export function WorkspaceLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const showSessions = location.pathname.startsWith("/chat")
+  const showFiles = location.pathname.startsWith("/files")
 
   return (
     <div className="flex h-svh min-h-0 overflow-hidden bg-[#f8f9fb] text-slate-900">
@@ -129,6 +131,7 @@ export function WorkspaceLayout() {
         <nav className="mt-10 space-y-1" aria-label="主导航">
           <NavLink to="/" end className={({ isActive }) => `flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${isActive ? "bg-sky-50 font-medium text-sky-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><Home className="size-[17px]" />首页</NavLink>
           <NavLink to="/chat" className={({ isActive }) => `flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${isActive ? "bg-sky-50 font-medium text-sky-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><MessageSquareText className="size-[17px]" />对话</NavLink>
+          <NavLink to="/files" className={({ isActive }) => `flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${isActive ? "bg-sky-50 font-medium text-sky-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><FolderTree className="size-[17px]" />文件</NavLink>
         </nav>
         {showSessions && <>
           <button onClick={() => navigate("/chat")} className="mt-5 flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 transition hover:bg-slate-50"><Plus className="size-3.5" />新建对话</button>
@@ -137,7 +140,7 @@ export function WorkspaceLayout() {
         <div className="mt-auto rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5"><div className="text-sm font-medium">LDA Workspace</div><div className="mt-1 text-xs text-slate-500">知识探索与协作</div></div>
       </aside>
       <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        <header className="flex h-[68px] items-center justify-between border-b border-slate-200/80 bg-white/80 px-8"><div className="text-sm text-slate-500">工作空间 <span className="mx-2 text-slate-300">/</span><span className="font-medium text-slate-800">{showSessions ? "对话" : "首页"}</span></div><div className="flex size-8 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-800">{(localStorage.getItem("lda-remembered-username") || "L").slice(0, 1).toUpperCase()}</div></header>
+        <header className="flex h-[68px] items-center justify-between border-b border-slate-200/80 bg-white/80 px-8"><div className="text-sm text-slate-500">工作空间 <span className="mx-2 text-slate-300">/</span><span className="font-medium text-slate-800">{showSessions ? "对话" : showFiles ? "文件" : "首页"}</span></div><div className="flex size-8 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-800">{(localStorage.getItem("lda-remembered-username") || "L").slice(0, 1).toUpperCase()}</div></header>
         <Outlet />
       </main>
     </div>

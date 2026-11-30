@@ -5,6 +5,7 @@ import { ChatProvider } from "@/contexts/chat-context"
 import { WorkspaceLayout } from "@/layouts/workspace-layout"
 import { ChatPage } from "@/pages/chat"
 import { HomePage } from "@/pages/home"
+import { FilesPage } from "@/pages/files"
 import { LoginPage } from "@/pages/login"
 
 function RequireAuth() {
@@ -33,6 +34,7 @@ export const router = createBrowserRouter([
           { path: "/", element: <HomePage /> },
           { path: "/chat", element: <ChatPage /> },
           { path: "/chat/:sessionId", element: <ChatPage /> },
+          { path: "/files", element: <FilesPage /> },
         ],
       },
     ],
