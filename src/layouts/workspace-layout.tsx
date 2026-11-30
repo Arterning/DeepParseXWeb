@@ -16,6 +16,7 @@ import {
 
 import { deleteChatSessions, searchChatSessions, updateChatSession, type ChatSearchResult } from "@/api/chat"
 import { useChatWorkspace } from "@/contexts/chat-context"
+import { FileSearchBox } from "@/components/file-search"
 
 const PINNED_KEY = "lda-chat-pinned-sessions"
 
@@ -142,7 +143,7 @@ export function WorkspaceLayout() {
         <NavLink to="/settings" className={({ isActive }) => `mt-auto flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${isActive ? "bg-sky-50 font-medium text-sky-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}><Settings className="size-[17px]" />设置</NavLink>
       </aside>
       <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        <header className="flex h-[68px] items-center justify-between border-b border-border bg-background px-8"><div className="text-sm text-muted-foreground">工作空间 <span className="mx-2 text-slate-300">/</span><span className="font-medium text-foreground">{showSessions ? "对话" : showFiles ? "文件" : showSettings ? "设置" : "首页"}</span></div><div className="flex size-8 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-800">{(localStorage.getItem("lda-remembered-username") || "L").slice(0, 1).toUpperCase()}</div></header>
+        <header className="flex h-[68px] items-center gap-6 border-b border-border bg-background px-6 sm:px-8"><div className="shrink-0 text-sm text-muted-foreground">工作空间 <span className="mx-2 text-slate-300">/</span><span className="font-medium text-foreground">{showSessions ? "对话" : showFiles ? "文件" : showSettings ? "设置" : "首页"}</span></div><FileSearchBox /><div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-800">{(localStorage.getItem("lda-remembered-username") || "L").slice(0, 1).toUpperCase()}</div></header>
         <Outlet />
       </main>
     </div>

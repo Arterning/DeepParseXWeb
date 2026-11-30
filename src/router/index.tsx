@@ -7,6 +7,7 @@ import { ChatPage } from "@/pages/chat"
 import { HomePage } from "@/pages/home"
 import { FilesPage } from "@/pages/files"
 import { SettingsPage } from "@/pages/settings"
+import { DocumentPreviewPage } from "@/pages/document-preview"
 import { LoginPage } from "@/pages/login"
 
 function RequireAuth() {
@@ -29,6 +30,7 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
+      { path: "/preview/:id", element: <DocumentPreviewPage /> },
       {
         element: <ChatProvider><WorkspaceLayout /></ChatProvider>,
         children: [

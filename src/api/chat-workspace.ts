@@ -81,6 +81,16 @@ export interface DocumentListResult {
   size: number
 }
 
+export interface DocumentSearchResult {
+  items: { doc_id: number; doc_name: string; doc_title?: string; doc_type?: string; hit?: string }[]
+  total: number
+}
+
+export function searchDocuments(tokens: string, page = 1, size = 8, signal?: AbortSignal) {
+  const query = new URLSearchParams({ tokens, page: String(page), size: String(size) })
+  return request<DocumentSearchResult>(`/api/v1/sys/docs/search?${query}`, { signal })
+}
+
 export function getDocuments(params: { doc_dir_id?: number; page: number; size: number; name?: string }, signal?: AbortSignal) {
   const query = new URLSearchParams({ page: String(params.page), size: String(params.size) })
   if (params.doc_dir_id !== undefined) query.set("doc_dir_id", String(params.doc_dir_id))
