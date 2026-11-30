@@ -97,7 +97,11 @@ export const updateDirectory = (id: number, patch: { name: string; parent_id?: n
   body: JSON.stringify(patch),
 })
 export const deleteDirectory = (id: number) => request<void>(`/api/v1/sys/doc_dirs/${id}`, { method: "DELETE" })
-export const updateDocument = (id: number, patch: { title?: string; name?: string }) => request<void>(`/api/v1/sys/docs/${id}`, {
+export const createDocument = (document: { name: string; title: string; type: string; content: string; doc_dir_id: number }) => request<{ id: number }>("/api/v1/sys/docs", {
+  method: "POST",
+  body: JSON.stringify(document),
+})
+export const updateDocument = (id: number, patch: { title?: string; name?: string; content?: string }) => request<void>(`/api/v1/sys/docs/${id}`, {
   method: "PUT",
   body: JSON.stringify(patch),
 })

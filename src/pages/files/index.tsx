@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   Download,
   File,
+  FilePlus,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -15,12 +16,13 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Save,
   Trash2,
   Upload,
   X,
 } from "lucide-react"
 
-import { createDirectory, deleteDirectory, deleteDocument, downloadDocument, getDirectories, getDocument, getDocumentPages, getDocuments, getUploadTaskStatuses, parseDocument, updateDirectory, updateDocument, uploadDocument, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
+import { createDirectory, createDocument, deleteDirectory, deleteDocument, downloadDocument, getDirectories, getDocument, getDocumentPages, getDocuments, getUploadTaskStatuses, parseDocument, updateDirectory, updateDocument, uploadDocument, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
 import { MarkdownContent } from "@/components/markdown-content"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -158,6 +160,13 @@ export function FilesPage() {
   const [query, setQuery] = useState("")
   const [refreshKey, setRefreshKey] = useState(0)
   const [showCreate, setShowCreate] = useState(false)
+  const [showCreateMarkdown, setShowCreateMarkdown] = useState(false)
+  const [markdownParent, setMarkdownParent] = useState<DirectoryItem | null>(null)
+  const [newMarkdownName, setNewMarkdownName] = useState("")
+  const [creatingMarkdown, setCreatingMarkdown] = useState(false)
+  const [editingMarkdown, setEditingMarkdown] = useState(false)
+  const [markdownDraft, setMarkdownDraft] = useState("")
+  const [savingMarkdown, setSavingMarkdown] = useState(false)
   const [newDirectoryName, setNewDirectoryName] = useState("")
   const [editingDirectory, setEditingDirectory] = useState<DirectoryItem | null>(null)
   const [renamingFile, setRenamingFile] = useState<DocumentDetails | null>(null)
@@ -369,6 +378,14 @@ export function FilesPage() {
     setShowCreate(true)
   }
 
+  const openCreateMarkdown = (directory: DirectoryItem) => {
+    setContextMenu(null)
+    setMarkdownParent(directory)
+    setNewMarkdownName("")
+    setCreateError("")
+    setShowCreateMarkdown(true)
+  }
+
   const openRenameFile = (file: DocumentDetails) => {
     setFileContextMenu(null)
     setEditingDirectory(null)
@@ -516,6 +533,48 @@ export function FilesPage() {
     }
   }
 
+  const submitMarkdownFile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const inputName = newMarkdownName.trim()
+    if (!inputName || !markdownParent || creatingMarkdown) return
+    const baseName = inputName.replace(/\.md$/i, "")
+    const fileName = `${baseName}.md`
+    setCreatingMarkdown(true)
+    setCreateError("")
+    try {
+      const result = await createDocument({ name: fileName, title: baseName, type: "markdown", content: "", doc_dir_id: markdownParent.id })
+      const createdFile: DocumentDetails = { id: result.id, name: fileName, title: baseName, type: "markdown", doc_dir_id: markdownParent.id, content: "" }
+      setShowCreateMarkdown(false)
+      setSelectedDirectory(markdownParent.id)
+      setSelectedFile(createdFile)
+      setContentPage(1)
+      setEditingMarkdown(true)
+      setMarkdownDraft("")
+      setRefreshKey((key) => key + 1)
+    } catch (reason) {
+      setCreateError(reason instanceof Error ? reason.message : "创建 Markdown 文件失败")
+    } finally {
+      setCreatingMarkdown(false)
+    }
+  }
+
+  const saveMarkdown = async () => {
+    if (!fileDetail || savingMarkdown) return
+    setSavingMarkdown(true)
+    setFileError("")
+    try {
+      await updateDocument(fileDetail.id, { content: markdownDraft })
+      setFileDetail((current) => current?.id === fileDetail.id ? { ...current, content: markdownDraft } : current)
+      setFileContent(markdownDraft)
+      setEditingMarkdown(false)
+      setRefreshKey((key) => key + 1)
+    } catch (reason) {
+      setFileError(reason instanceof Error ? reason.message : "保存 Markdown 文件失败")
+    } finally {
+      setSavingMarkdown(false)
+    }
+  }
+
   return (
     <div className="flex h-[calc(100svh-68px)] min-h-0">
       <aside className="flex w-[300px] shrink-0 flex-col border-r border-slate-200 bg-white">
@@ -525,9 +584,9 @@ export function FilesPage() {
         </div>
         <label className="relative mx-3 mt-3 block"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" /><Input value={treeSearch} onChange={(event) => setTreeSearch(event.target.value)} placeholder="搜索目录" className="h-9 bg-slate-50 pl-9 text-xs" /></label>
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          <button onClick={() => { setSelectedDirectory(null); setSelectedFile(null); setPage(1) }} className={`mb-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-sm transition ${selectedDirectory === null ? "bg-sky-50 font-medium text-sky-900" : "text-slate-600 hover:bg-slate-50"}`}><FolderOpen className="size-4 text-amber-500" />全部文件</button>
+          <button onClick={() => { setSelectedDirectory(null); setSelectedFile(null); setEditingMarkdown(false); setPage(1) }} className={`mb-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-sm transition ${selectedDirectory === null ? "bg-sky-50 font-medium text-sky-900" : "text-slate-600 hover:bg-slate-50"}`}><FolderOpen className="size-4 text-amber-500" />全部文件</button>
           {directoryActionError && <p role="alert" className="px-3 py-2 text-xs text-red-600">{directoryActionError}</p>}
-          {treeLoading ? <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-400"><LoaderCircle className="size-4 animate-spin" />加载目录…</div> : treeError ? <div className="px-3 py-3 text-xs text-red-600">{treeError}<button onClick={() => void loadDirectories()} className="ml-2 underline">重试</button></div> : filteredTree.length ? filteredTree.map((directory) => <DirectoryRow key={directory.id} directory={directory} depth={0} selectedId={selectedDirectory} expandedIds={expandedIds} forceExpanded={Boolean(treeSearch.trim())} onSelect={(id) => { setSelectedDirectory(id); setSelectedFile(null); setPage(1) }} onToggle={toggleDirectory} onContextMenu={showDirectoryMenu} />) : <p className="px-3 py-4 text-xs text-slate-400">{treeSearch ? "没有匹配的目录" : "还没有目录"}</p>}
+          {treeLoading ? <div className="flex items-center gap-2 px-3 py-4 text-xs text-slate-400"><LoaderCircle className="size-4 animate-spin" />加载目录…</div> : treeError ? <div className="px-3 py-3 text-xs text-red-600">{treeError}<button onClick={() => void loadDirectories()} className="ml-2 underline">重试</button></div> : filteredTree.length ? filteredTree.map((directory) => <DirectoryRow key={directory.id} directory={directory} depth={0} selectedId={selectedDirectory} expandedIds={expandedIds} forceExpanded={Boolean(treeSearch.trim())} onSelect={(id) => { setSelectedDirectory(id); setSelectedFile(null); setEditingMarkdown(false); setPage(1) }} onToggle={toggleDirectory} onContextMenu={showDirectoryMenu} />) : <p className="px-3 py-4 text-xs text-slate-400">{treeSearch ? "没有匹配的目录" : "还没有目录"}</p>}
         </div>
       </aside>
 
@@ -544,7 +603,7 @@ export function FilesPage() {
           {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError}</div>}
           {loadingFiles ? <div className="flex min-h-56 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在加载文件…</div> : files.length ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className={`${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} grid gap-4 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-[11px] font-medium text-slate-400`}><span>文件名称</span>{!selectedFile && <><span>类型</span><span>大小</span><span>修改时间</span><span /></>}</div>
-            {files.map((file) => <div key={file.id} role="button" tabIndex={0} onContextMenu={(event) => showFileMenu(file, event)} onClick={() => { setSelectedFile(file); setContentPage(1) }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedFile(file); setContentPage(1) } }} className={`grid ${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} cursor-pointer items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70 ${selectedFile?.id === file.id ? "bg-sky-50/70" : ""}`}>
+            {files.map((file) => <div key={file.id} role="button" tabIndex={0} onContextMenu={(event) => showFileMenu(file, event)} onClick={() => { setSelectedFile(file); setEditingMarkdown(false); setContentPage(1) }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedFile(file); setEditingMarkdown(false); setContentPage(1) } }} className={`grid ${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} cursor-pointer items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70 ${selectedFile?.id === file.id ? "bg-sky-50/70" : ""}`}>
               <div className={`flex min-w-0 items-center ${selectedFile ? "gap-2" : "gap-3"}`}><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={file} /></span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-700" title={file.title || file.name}>{file.title || file.name}</p>{!selectedFile && <p className="mt-0.5 truncate text-[11px] text-slate-400">{file.name}</p>}</div></div>
               {!selectedFile && <><span className="truncate text-xs text-slate-500">{file.type || "文件"}</span><span className="text-xs text-slate-500">{formatSize(file.size)}</span><span className="text-xs text-slate-500">{formatDate(file.updated_time || file.created_time)}</span>
               <button title="下载" onClick={(event) => { event.stopPropagation(); setDownloadError(""); void downloadDocument(file.id, file.title || file.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><FileText className="size-4" /></button></>}
@@ -556,10 +615,11 @@ export function FilesPage() {
       </main>
 
       {selectedFile && <aside className="flex min-w-[400px] flex-1 flex-col border-l border-slate-200 bg-white">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-100 px-4"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={selectedFile} /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-800" title={fileDetail?.title || selectedFile.title || selectedFile.name}>{fileDetail?.title || selectedFile.title || selectedFile.name}</p><p className="mt-0.5 truncate text-[11px] text-slate-400">{fileDetail?.type || selectedFile.type || "文件内容"}</p></div><button title="下载文件" aria-label="下载文件" onClick={() => { setDownloadError(""); void downloadDocument(selectedFile.id, selectedFile.title || selectedFile.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Download className="size-4" /></button><button aria-label="关闭文件预览" onClick={() => setSelectedFile(null)} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="size-4" /></button></header>
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-100 px-4"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={selectedFile} /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-800" title={fileDetail?.title || selectedFile.title || selectedFile.name}>{fileDetail?.title || selectedFile.title || selectedFile.name}</p><p className="mt-0.5 truncate text-[11px] text-slate-400">{fileDetail?.type || selectedFile.type || "文件内容"}</p></div>{fileDetail?.type === "markdown" && !editingMarkdown && <button title="编辑 Markdown" aria-label="编辑 Markdown" onClick={() => { setMarkdownDraft(fileDetail.content ?? fileContent); setEditingMarkdown(true) }} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Pencil className="size-4" /></button>}{editingMarkdown && <><Button size="sm" disabled={savingMarkdown} onClick={() => void saveMarkdown()}><Save className="size-3.5" />{savingMarkdown ? "保存中" : "保存"}</Button><Button variant="outline" size="sm" disabled={savingMarkdown} onClick={() => { setEditingMarkdown(false); setMarkdownDraft("") }}>取消</Button></>}<button title="下载文件" aria-label="下载文件" onClick={() => { setDownloadError(""); void downloadDocument(selectedFile.id, selectedFile.title || selectedFile.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Download className="size-4" /></button><button aria-label="关闭文件预览" onClick={() => { setSelectedFile(null); setEditingMarkdown(false) }} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="size-4" /></button></header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {fileLoading || pageLoading ? <div className="flex h-full min-h-48 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在读取文件内容…</div>
             : fileError ? <div role="alert" className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{fileError}</div>
+              : editingMarkdown && fileDetail?.type === "markdown" ? <textarea aria-label="Markdown 文件内容" autoFocus value={markdownDraft} onChange={(event) => setMarkdownDraft(event.target.value)} spellCheck={false} className="min-h-[70vh] w-full resize-y rounded-lg border border-slate-200 bg-white p-4 font-mono text-sm leading-6 text-slate-800 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100" placeholder="# 在这里编写 Markdown 内容" />
               : fileDetail?.html || (fileDetail?.type === "html" || fileDetail?.type === "rss_article") ? <iframe title={fileDetail.title || fileDetail.name} srcDoc={fileDetail.html || fileContent} sandbox="allow-same-origin allow-popups" className="h-full min-h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
                 : fileContent ? <div className="max-w-none break-words whitespace-pre-wrap text-slate-700"><MarkdownContent content={fileContent} /></div>
                   : fileDetail?.file ? <iframe title={fileDetail.title || fileDetail.name} src={`${import.meta.env.VITE_API_BASE_URL || "http://172.16.1.16:8001"}/api/v1/sys/docs/preview/${encodeURI(fileDetail.file)}`} className="h-full min-h-[70vh] w-full rounded-lg border border-slate-200 bg-white" />
@@ -572,6 +632,7 @@ export function FilesPage() {
         <div className="fixed inset-0 z-[70]" onMouseDown={() => setContextMenu(null)} onContextMenu={(event) => { event.preventDefault(); setContextMenu(null) }} />
         <div role="menu" style={{ left: contextMenu.x, top: contextMenu.y }} onMouseDown={(event) => event.stopPropagation()} className="fixed z-[71] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
           <button role="menuitem" onClick={() => openRenameDirectory(contextMenu.directory)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"><Pencil className="size-4 text-slate-400" />重命名</button>
+          <button role="menuitem" onClick={() => openCreateMarkdown(contextMenu.directory)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"><FilePlus className="size-4 text-slate-400" />新建 Markdown 文件</button>
           <button role="menuitem" onClick={() => openCreateDirectory(contextMenu.directory.id)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"><FolderPlus className="size-4 text-slate-400" />创建目录</button>
           <div className="my-1 border-t border-slate-100" />
           <button role="menuitem" onClick={() => void removeDirectory(contextMenu.directory)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-red-600 hover:bg-red-50"><Trash2 className="size-4" />删除</button>
@@ -587,6 +648,7 @@ export function FilesPage() {
       </>}
 
       {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setShowCreate(false); setEditingDirectory(null); setRenamingFile(null) } }}><form onSubmit={submitDirectory} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="font-semibold text-slate-900">{renamingFile ? "重命名文件" : editingDirectory ? "重命名目录" : "新建目录"}</h2><p className="mt-1 text-xs text-slate-500">{renamingFile ? "修改文件名称" : editingDirectory ? "修改目录名称" : `位置：${createParentId === undefined ? "全部文件" : directoryLookup.get(createParentId)?.name ?? "目录"}`}</p></div><button type="button" onClick={() => { setShowCreate(false); setEditingDirectory(null); setRenamingFile(null) }} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-4" /></button></div><label className="block text-sm font-medium text-slate-700">{renamingFile ? "文件名称" : "目录名称"}<Input autoFocus required value={newDirectoryName} onChange={(event) => setNewDirectoryName(event.target.value)} className="mt-2" placeholder={renamingFile ? "请输入文件名称" : "请输入目录名称"} /></label>{createError && <p role="alert" className="mt-3 text-xs text-red-600">{createError}</p>}<div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => { setShowCreate(false); setEditingDirectory(null); setRenamingFile(null) }}>取消</Button><Button type="submit" disabled={creating}>{creating ? "正在保存…" : renamingFile || editingDirectory ? "保存" : "创建目录"}</Button></div></form></div>}
+      {showCreateMarkdown && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreateMarkdown(false) }}><form onSubmit={submitMarkdownFile} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="font-semibold text-slate-900">新建 Markdown 文件</h2><p className="mt-1 text-xs text-slate-500">位置：{markdownParent?.name}</p></div><button type="button" onClick={() => setShowCreateMarkdown(false)} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-4" /></button></div><label className="block text-sm font-medium text-slate-700">文件名称<Input autoFocus required value={newMarkdownName} onChange={(event) => setNewMarkdownName(event.target.value)} className="mt-2" placeholder="例如：会议纪要" /></label><p className="mt-2 text-xs text-slate-400">将自动添加 .md 扩展名</p>{createError && <p role="alert" className="mt-3 text-xs text-red-600">{createError}</p>}<div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setShowCreateMarkdown(false)}>取消</Button><Button type="submit" disabled={creatingMarkdown}>{creatingMarkdown ? "正在创建…" : "创建并编辑"}</Button></div></form></div>}
     </div>
   )
 }
