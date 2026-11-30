@@ -97,6 +97,14 @@ export const updateDirectory = (id: number, patch: { name: string; parent_id?: n
   body: JSON.stringify(patch),
 })
 export const deleteDirectory = (id: number) => request<void>(`/api/v1/sys/doc_dirs/${id}`, { method: "DELETE" })
+export const updateDocument = (id: number, patch: { title?: string; name?: string }) => request<void>(`/api/v1/sys/docs/${id}`, {
+  method: "PUT",
+  body: JSON.stringify(patch),
+})
+export const deleteDocument = (id: number) => {
+  const query = new URLSearchParams({ pk: String(id) })
+  return request<void>(`/api/v1/sys/docs?${query}`, { method: "DELETE" })
+}
 
 export function uploadDocument(file: File, onProgress?: (progress: number) => void): Promise<number> {
   return new Promise((resolve, reject) => {

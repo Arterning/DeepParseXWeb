@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react"
 
-import { createDirectory, deleteDirectory, downloadDocument, getDirectories, getDocument, getDocumentPages, getDocuments, getUploadTaskStatuses, parseDocument, updateDirectory, uploadDocument, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
+import { createDirectory, deleteDirectory, deleteDocument, downloadDocument, getDirectories, getDocument, getDocumentPages, getDocuments, getUploadTaskStatuses, parseDocument, updateDirectory, updateDocument, uploadDocument, type DirectoryItem, type DocumentDetails } from "@/api/chat-workspace"
 import { MarkdownContent } from "@/components/markdown-content"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -160,11 +160,13 @@ export function FilesPage() {
   const [showCreate, setShowCreate] = useState(false)
   const [newDirectoryName, setNewDirectoryName] = useState("")
   const [editingDirectory, setEditingDirectory] = useState<DirectoryItem | null>(null)
+  const [renamingFile, setRenamingFile] = useState<DocumentDetails | null>(null)
   const [createParentId, setCreateParentId] = useState<number | undefined>()
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState("")
   const [directoryActionError, setDirectoryActionError] = useState("")
   const [contextMenu, setContextMenu] = useState<{ directory: DirectoryItem; x: number; y: number } | null>(null)
+  const [fileContextMenu, setFileContextMenu] = useState<{ file: DocumentDetails; x: number; y: number } | null>(null)
   const [downloadError, setDownloadError] = useState("")
   const [selectedFile, setSelectedFile] = useState<DocumentDetails | null>(null)
   const [fileDetail, setFileDetail] = useState<DocumentDetails | null>(null)
@@ -310,11 +312,16 @@ export function FilesPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   useEffect(() => {
-    if (!contextMenu) return
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setContextMenu(null) }
+    if (!contextMenu && !fileContextMenu) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setContextMenu(null)
+        setFileContextMenu(null)
+      }
+    }
     window.addEventListener("keydown", closeOnEscape)
     return () => window.removeEventListener("keydown", closeOnEscape)
-  }, [contextMenu])
+  }, [contextMenu, fileContextMenu])
 
   const toggleDirectory = (id: number) => setExpandedIds((current) => {
     const next = new Set(current)
@@ -324,6 +331,7 @@ export function FilesPage() {
 
   const showDirectoryMenu = (directory: DirectoryItem, event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault()
+    setFileContextMenu(null)
     setContextMenu({
       directory,
       x: Math.min(event.clientX, window.innerWidth - 190),
@@ -331,9 +339,20 @@ export function FilesPage() {
     })
   }
 
+  const showFileMenu = (file: DocumentDetails, event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setContextMenu(null)
+    setFileContextMenu({
+      file,
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 190)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 100)),
+    })
+  }
+
   const openCreateDirectory = (parentId = selectedDirectory ?? undefined) => {
     setContextMenu(null)
     setEditingDirectory(null)
+    setRenamingFile(null)
     setCreateParentId(parentId)
     setNewDirectoryName("")
     setCreateError("")
@@ -342,11 +361,35 @@ export function FilesPage() {
 
   const openRenameDirectory = (directory: DirectoryItem) => {
     setContextMenu(null)
+    setRenamingFile(null)
     setEditingDirectory(directory)
     setCreateParentId(undefined)
     setNewDirectoryName(directory.name)
     setCreateError("")
     setShowCreate(true)
+  }
+
+  const openRenameFile = (file: DocumentDetails) => {
+    setFileContextMenu(null)
+    setEditingDirectory(null)
+    setRenamingFile(file)
+    setCreateParentId(undefined)
+    setNewDirectoryName(file.title || file.name)
+    setCreateError("")
+    setShowCreate(true)
+  }
+
+  const removeFile = async (file: DocumentDetails) => {
+    setFileContextMenu(null)
+    if (!window.confirm(`确定删除文件“${file.title || file.name}”吗？`)) return
+    setFilesError("")
+    try {
+      await deleteDocument(file.id)
+      if (selectedFile?.id === file.id) setSelectedFile(null)
+      setRefreshKey((key) => key + 1)
+    } catch (reason) {
+      setFilesError(reason instanceof Error ? reason.message : "删除文件失败")
+    }
   }
 
   const removeDirectory = async (directory: DirectoryItem) => {
@@ -450,17 +493,22 @@ export function FilesPage() {
     setCreating(true)
     setCreateError("")
     try {
-      if (editingDirectory) {
+      if (renamingFile) {
+        await updateDocument(renamingFile.id, { title: name })
+        setSelectedFile((current) => current?.id === renamingFile.id ? { ...current, title: name } : current)
+        setFileDetail((current) => current?.id === renamingFile.id ? { ...current, title: name } : current)
+      } else if (editingDirectory) {
         await updateDirectory(editingDirectory.id, { name, parent_id: editingDirectory.parent_id, remark: editingDirectory.remark })
       } else {
         await createDirectory(name, createParentId)
       }
       setShowCreate(false)
       setEditingDirectory(null)
+      setRenamingFile(null)
       setNewDirectoryName("")
       await loadDirectories()
       setRefreshKey((key) => key + 1)
-      if (createParentId !== undefined) setExpandedIds((current) => new Set(current).add(createParentId))
+      if (!renamingFile && createParentId !== undefined) setExpandedIds((current) => new Set(current).add(createParentId))
     } catch (reason) {
       setCreateError(reason instanceof Error ? reason.message : "创建目录失败")
     } finally {
@@ -496,7 +544,7 @@ export function FilesPage() {
           {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError}</div>}
           {loadingFiles ? <div className="flex min-h-56 items-center justify-center text-sm text-slate-400"><LoaderCircle className="mr-2 size-4 animate-spin" />正在加载文件…</div> : files.length ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             <div className={`${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} grid gap-4 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-[11px] font-medium text-slate-400`}><span>文件名称</span>{!selectedFile && <><span>类型</span><span>大小</span><span>修改时间</span><span /></>}</div>
-            {files.map((file) => <div key={file.id} role="button" tabIndex={0} onClick={() => { setSelectedFile(file); setContentPage(1) }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedFile(file); setContentPage(1) } }} className={`grid ${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} cursor-pointer items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70 ${selectedFile?.id === file.id ? "bg-sky-50/70" : ""}`}>
+            {files.map((file) => <div key={file.id} role="button" tabIndex={0} onContextMenu={(event) => showFileMenu(file, event)} onClick={() => { setSelectedFile(file); setContentPage(1) }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedFile(file); setContentPage(1) } }} className={`grid ${selectedFile ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_120px_110px_120px_40px]"} cursor-pointer items-center gap-4 border-b border-slate-100 px-4 py-3 last:border-0 hover:bg-slate-50/70 ${selectedFile?.id === file.id ? "bg-sky-50/70" : ""}`}>
               <div className={`flex min-w-0 items-center ${selectedFile ? "gap-2" : "gap-3"}`}><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-50"><FileIcon file={file} /></span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-700" title={file.title || file.name}>{file.title || file.name}</p>{!selectedFile && <p className="mt-0.5 truncate text-[11px] text-slate-400">{file.name}</p>}</div></div>
               {!selectedFile && <><span className="truncate text-xs text-slate-500">{file.type || "文件"}</span><span className="text-xs text-slate-500">{formatSize(file.size)}</span><span className="text-xs text-slate-500">{formatDate(file.updated_time || file.created_time)}</span>
               <button title="下载" onClick={(event) => { event.stopPropagation(); setDownloadError(""); void downloadDocument(file.id, file.title || file.name).catch((reason: unknown) => setDownloadError(reason instanceof Error ? reason.message : "下载失败")) }} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><FileText className="size-4" /></button></>}
@@ -530,7 +578,15 @@ export function FilesPage() {
         </div>
       </>}
 
-      {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setShowCreate(false); setEditingDirectory(null) } }}><form onSubmit={submitDirectory} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="font-semibold text-slate-900">{editingDirectory ? "重命名目录" : "新建目录"}</h2><p className="mt-1 text-xs text-slate-500">{editingDirectory ? "修改目录名称" : `位置：${createParentId === undefined ? "全部文件" : directoryLookup.get(createParentId)?.name ?? "目录"}`}</p></div><button type="button" onClick={() => { setShowCreate(false); setEditingDirectory(null) }} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-4" /></button></div><label className="block text-sm font-medium text-slate-700">目录名称<Input autoFocus required value={newDirectoryName} onChange={(event) => setNewDirectoryName(event.target.value)} className="mt-2" placeholder="请输入目录名称" /></label>{createError && <p role="alert" className="mt-3 text-xs text-red-600">{createError}</p>}<div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => { setShowCreate(false); setEditingDirectory(null) }}>取消</Button><Button type="submit" disabled={creating}>{creating ? "正在保存…" : editingDirectory ? "保存" : "创建目录"}</Button></div></form></div>}
+      {fileContextMenu && <>
+        <div className="fixed inset-0 z-[70]" onMouseDown={() => setFileContextMenu(null)} onContextMenu={(event) => { event.preventDefault(); setFileContextMenu(null) }} />
+        <div role="menu" style={{ left: fileContextMenu.x, top: fileContextMenu.y }} onMouseDown={(event) => event.stopPropagation()} className="fixed z-[71] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+          <button role="menuitem" onClick={() => openRenameFile(fileContextMenu.file)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"><Pencil className="size-4 text-slate-400" />重命名</button>
+          <button role="menuitem" onClick={() => void removeFile(fileContextMenu.file)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-red-600 hover:bg-red-50"><Trash2 className="size-4" />删除</button>
+        </div>
+      </>}
+
+      {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) { setShowCreate(false); setEditingDirectory(null); setRenamingFile(null) } }}><form onSubmit={submitDirectory} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"><div className="mb-4 flex items-start justify-between"><div><h2 className="font-semibold text-slate-900">{renamingFile ? "重命名文件" : editingDirectory ? "重命名目录" : "新建目录"}</h2><p className="mt-1 text-xs text-slate-500">{renamingFile ? "修改文件名称" : editingDirectory ? "修改目录名称" : `位置：${createParentId === undefined ? "全部文件" : directoryLookup.get(createParentId)?.name ?? "目录"}`}</p></div><button type="button" onClick={() => { setShowCreate(false); setEditingDirectory(null); setRenamingFile(null) }} className="rounded p-1 text-slate-400 hover:bg-slate-100"><X className="size-4" /></button></div><label className="block text-sm font-medium text-slate-700">{renamingFile ? "文件名称" : "目录名称"}<Input autoFocus required value={newDirectoryName} onChange={(event) => setNewDirectoryName(event.target.value)} className="mt-2" placeholder={renamingFile ? "请输入文件名称" : "请输入目录名称"} /></label>{createError && <p role="alert" className="mt-3 text-xs text-red-600">{createError}</p>}<div className="mt-5 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => { setShowCreate(false); setEditingDirectory(null); setRenamingFile(null) }}>取消</Button><Button type="submit" disabled={creating}>{creating ? "正在保存…" : renamingFile || editingDirectory ? "保存" : "创建目录"}</Button></div></form></div>}
     </div>
   )
 }
