@@ -108,7 +108,7 @@ export function HomePage() {
           </div>
           {error ? <div role="alert" className="px-5 py-8 text-center text-sm text-red-600">{error}</div>
             : loading ? <div className="px-5 py-8 text-center text-sm text-slate-400">正在加载最近文件…</div>
-              : documents.length ? <div className="divide-y divide-slate-100 sm:grid sm:grid-cols-2 sm:divide-y-0 sm:gap-x-6 sm:px-5">{documents.map((file) => <button key={file.id} onClick={() => navigate("/files")} className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition hover:bg-slate-50 sm:px-0">
+              : documents.length ? <div className="divide-y divide-slate-100 sm:grid sm:grid-cols-2 sm:divide-y-0 sm:gap-x-6 sm:px-5">{documents.map((file) => <button key={file.id} onClick={() => window.open(`/preview/${encodeURIComponent(file.id)}`, "_blank", "noopener,noreferrer")} className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition hover:bg-slate-50 sm:px-0">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-sky-700"><FileText className="size-4" /></span>
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-slate-700">{file.title || file.name}</span><span className="mt-1 block text-[11px] text-slate-400">{getFileKind(file)} · {formatDate(file.updated_time || file.created_time)}</span></span>
                 <ArrowRight className="size-3.5 shrink-0 text-slate-300" />
