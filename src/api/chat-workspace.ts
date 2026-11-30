@@ -92,6 +92,11 @@ export const createDirectory = (name: string, parent_id?: number) => request<{ i
   method: "POST",
   body: JSON.stringify({ name, parent_id }),
 })
+export const updateDirectory = (id: number, patch: { name: string; parent_id?: number | null; remark?: string }) => request<void>(`/api/v1/sys/doc_dirs/${id}`, {
+  method: "PUT",
+  body: JSON.stringify(patch),
+})
+export const deleteDirectory = (id: number) => request<void>(`/api/v1/sys/doc_dirs/${id}`, { method: "DELETE" })
 
 export function uploadDocument(file: File, onProgress?: (progress: number) => void): Promise<number> {
   return new Promise((resolve, reject) => {
